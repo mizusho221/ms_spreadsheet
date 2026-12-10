@@ -1,0 +1,14 @@
+{
+  "tab_size": 2,
+  "hard_tabs": false,
+  "format_on_save": "on",
+  "file_scan_exclusions": ["**/node_modules", "**/dist", "..."],
+  "languages": {
+    "TypeScript": {
+      "tab_size": 2,
+    },
+    "TSX": {
+      "tab_size": 2,
+    },
+  },
+}

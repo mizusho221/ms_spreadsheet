@@ -1,0 +1,30 @@
+[
+  {
+    "label": "Install Dependencies (npm install)",
+    "command": "npm",
+    "args": ["install"],
+    "use_new_terminal": false,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Start Spreadsheet Dev Server (npm run dev)",
+    "command": "npm",
+    "args": ["run", "dev"],
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Build Production (npm run build)",
+    "command": "npm",
+    "args": ["run", "build"],
+    "use_new_terminal": false,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Typecheck (tsc --noEmit)",
+    "command": "npx",
+    "args": ["tsc", "--noEmit"],
+    "use_new_terminal": false,
+    "allow_concurrent_runs": false
+  }
+]
