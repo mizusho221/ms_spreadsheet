@@ -24,6 +24,7 @@ interface ToolbarProps {
   onFillSelection: () => void;
   onShare: () => void;
   shareActive: boolean;
+  onOpenSessions: () => void;
   onNewSheet: () => void;
   onLoadSample: () => void;
   onImportCsv: (file: File) => void;
@@ -56,6 +57,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onFillSelection,
   onShare,
   shareActive,
+  onOpenSessions,
   onNewSheet,
   onLoadSample,
   onImportCsv,
@@ -135,6 +137,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       </div>
 
       <div className="toolbar">
+        <div className="toolbar-group">
+          <button type="button" className="tool-btn" onClick={onOpenSessions}>保存セッション</button>
+        </div>
+
+        <div className="toolbar-divider" />
+
         <div className="toolbar-group">
           <button type="button" className="tool-btn" onClick={onShare}>
             {shareActive ? "共有リンクをコピー" : "共有"}

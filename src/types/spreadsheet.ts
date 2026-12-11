@@ -20,6 +20,16 @@ export interface CellData {
 
 export type SheetData = Record<string, CellData>;
 
+export interface SavedSession {
+  id: string;
+  name: string;
+  sheet: SheetData;
+  rows: number;
+  cols: number;
+  colWidths: Record<number, number>;
+  updatedAt: number;
+}
+
 export interface CellCoord {
   row: number; // 0-indexed
   col: number; // 0-indexed

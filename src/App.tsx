@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AiAssistantPanel } from "./components/AiAssistantPanel";
 import { FormulaBar } from "./components/FormulaBar";
 import { HelpModal } from "./components/HelpModal";
+import { SavedSessionsModal } from "./components/SavedSessionsModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { SpreadsheetGrid } from "./components/SpreadsheetGrid";
 import { Toolbar } from "./components/Toolbar";
@@ -25,6 +26,7 @@ import type {
   ChatMessage,
   SelectionRange,
   SheetData,
+  SavedSession,
 } from "./types/spreadsheet";
 import { exportSheetToCsv, parseCsvToSheet } from "./utils/csv";
 import { createSampleSalesSheet } from "./utils/sampleData";
@@ -32,6 +34,7 @@ import { createSharedSheet, loadSharedSheet, saveSharedSheet, subscribeSharedShe
 
 const STORAGE_KEY_SHEET = "ms_spreadsheet_sheet_v1";
 const STORAGE_KEY_WIDTHS = "ms_spreadsheet_col_widths_v1";
+const STORAGE_KEY_SESSIONS = "ms_spreadsheet_saved_sessions_v1";
 const INITIAL_ROWS = 50;
 const INITIAL_COLS = 26;
 const MAX_HISTORY = 50;
@@ -70,6 +73,23 @@ function loadInitialWidths(): Record<number, number> {
   };
 }
 
+function loadSavedSessions(): SavedSession[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_SESSIONS);
+    if (!saved) return [];
+    const parsed: unknown = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is SavedSession =>
+      item && typeof item.id === "string" && typeof item.name === "string" &&
+      typeof item.updatedAt === "number" && typeof item.rows === "number" &&
+      typeof item.cols === "number" && item.sheet && typeof item.sheet === "object" &&
+      item.colWidths && typeof item.colWidths === "object",
+    );
+  } catch {
+    return [];
+  }
+}
+
 export const App: React.FC = () => {
   const [sheet, setSheet] = useState<SheetData>(loadInitialSheet);
   const [history, setHistory] = useState<SheetData[]>([]);
@@ -94,6 +114,9 @@ export const App: React.FC = () => {
   const [aiLoading, setAiLoading] = useState(false);
   const [shareId, setShareId] = useState<string | null>(null);
   const [shareError, setShareError] = useState("");
+  const [savedSessions, setSavedSessions] = useState<SavedSession[]>(loadSavedSessions);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [sessionsError, setSessionsError] = useState("");
   const sheetRef = React.useRef(sheet);
   sheetRef.current = sheet;
 
@@ -165,6 +188,56 @@ export const App: React.FC = () => {
       // ignore
     }
   }, [colWidths]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_SESSIONS, JSON.stringify(savedSessions));
+      setSessionsError("");
+    } catch {
+      setSessionsError("保存容量が不足しているため、セッションを保存できませんでした。");
+    }
+  }, [savedSessions]);
+
+  const handleSaveSession = useCallback((name: string) => {
+    const now = Date.now();
+    const session: SavedSession = {
+      id: typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `session_${now}`,
+      name,
+      sheet: JSON.parse(JSON.stringify(sheet)) as SheetData,
+      rows,
+      cols,
+      colWidths: { ...colWidths },
+      updatedAt: now,
+    };
+    setSavedSessions((previous) => [session, ...previous]);
+  }, [sheet, rows, cols, colWidths]);
+
+  const handleOverwriteSession = useCallback((id: string) => {
+    const now = Date.now();
+    setSavedSessions((previous) => previous.map((session) => session.id === id ? {
+      ...session,
+      sheet: JSON.parse(JSON.stringify(sheet)) as SheetData,
+      rows,
+      cols,
+      colWidths: { ...colWidths },
+      updatedAt: now,
+    } : session));
+  }, [sheet, rows, cols, colWidths]);
+
+  const handleLoadSession = useCallback((session: SavedSession) => {
+    setSheet(session.sheet);
+    setRows(session.rows);
+    setCols(session.cols);
+    setColWidths(session.colWidths);
+    setHistory([]);
+    setRedoStack([]);
+    setShareId(null);
+    setShareError("");
+    const url = new URL(window.location.href);
+    url.searchParams.delete("share");
+    window.history.replaceState(null, "", url.toString());
+    setSessionsOpen(false);
+  }, []);
 
   const applySheetChange = useCallback(
     (updater: (prev: SheetData) => SheetData) => {
@@ -615,6 +688,7 @@ export const App: React.FC = () => {
         onFillSelection={handleFillSelection}
         onShare={handleShare}
         shareActive={Boolean(shareId)}
+        onOpenSessions={() => setSessionsOpen(true)}
         onNewSheet={handleNewSheet}
         onLoadSample={handleLoadSample}
         onImportCsv={handleImportCsv}
@@ -711,6 +785,16 @@ export const App: React.FC = () => {
       />
 
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
+      <SavedSessionsModal
+        isOpen={sessionsOpen}
+        sessions={savedSessions}
+        error={sessionsError}
+        onSave={handleSaveSession}
+        onOverwrite={handleOverwriteSession}
+        onLoad={handleLoadSession}
+        onDelete={(id) => setSavedSessions((previous) => previous.filter((session) => session.id !== id))}
+        onClose={() => setSessionsOpen(false)}
+      />
     </div>
   );
 };
