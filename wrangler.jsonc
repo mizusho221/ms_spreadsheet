@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ms-spreadsheet",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-11",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "SHEETS", "class_name": "SharedSheet" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SharedSheet"] }]
+}

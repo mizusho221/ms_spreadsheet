@@ -299,6 +299,16 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
                 </th>
                 {Array.from({ length: cols }, (_, c) => {
                   const addr = coordToAddress({ row: r, col: c });
+                  const covered = Object.entries(sheet).some(([anchor, mergedCell]) => {
+                    const match = /^([A-Z]+)(\d+)$/.exec(anchor);
+                    if (!match || !mergedCell.style?.colSpan && !mergedCell.style?.rowSpan) return false;
+                    const anchorCol = match[1].split('').reduce((v, ch) => v * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+                    const anchorRow = Number(match[2]) - 1;
+                    const colSpan = mergedCell.style.colSpan ?? 1;
+                    const rowSpan = mergedCell.style.rowSpan ?? 1;
+                    return (r !== anchorRow || c !== anchorCol) && r >= anchorRow && r < anchorRow + rowSpan && c >= anchorCol && c < anchorCol + colSpan;
+                  });
+                  if (covered) return null;
                   const cell = sheet[addr];
                   const ev = evaluated[addr];
                   const isActive = activeCell.row === r && activeCell.col === c;
@@ -338,6 +348,8 @@ export const SpreadsheetGrid: React.FC<SpreadsheetGridProps> = ({
                         fontStyle: style?.italic ? 'italic' : 'normal',
                         textAlign: autoAlign,
                       }}
+                      colSpan={style?.colSpan ?? 1}
+                      rowSpan={style?.rowSpan ?? 1}
                       onMouseDown={(e) => handleCellMouseDown(r, c, e)}
                       onMouseEnter={() => handleCellMouseEnter(r, c)}
                       onDoubleClick={() => startEditing({ row: r, col: c })}

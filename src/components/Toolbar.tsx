@@ -20,6 +20,10 @@ interface ToolbarProps {
   activeStyle: CellStyle;
   onToggleStyle: (patch: Partial<CellStyle>) => void;
   onClearSelection: () => void;
+  onMergeCells: () => void;
+  onFillSelection: () => void;
+  onShare: () => void;
+  shareActive: boolean;
   onNewSheet: () => void;
   onLoadSample: () => void;
   onImportCsv: (file: File) => void;
@@ -48,6 +52,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   activeStyle,
   onToggleStyle,
   onClearSelection,
+  onMergeCells,
+  onFillSelection,
+  onShare,
+  shareActive,
   onNewSheet,
   onLoadSample,
   onImportCsv,
@@ -127,6 +135,21 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       </div>
 
       <div className="toolbar">
+        <div className="toolbar-group">
+          <button type="button" className="tool-btn" onClick={onShare}>
+            {shareActive ? "共有リンクをコピー" : "共有"}
+          </button>
+        </div>
+
+        <div className="toolbar-divider" />
+
+        <div className="toolbar-group">
+          <button type="button" className="tool-btn" onClick={onMergeCells}>セル結合</button>
+          <button type="button" className="tool-btn" onClick={onFillSelection}>オートフィル</button>
+        </div>
+
+        <div className="toolbar-divider" />
+
         <div className="toolbar-group">
           <button
             type="button"

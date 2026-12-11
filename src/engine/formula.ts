@@ -208,7 +208,12 @@ function tokenize(expr: string): Token[] {
   return tokens;
 }
 
-type EvalArg = CellScalar | CellScalar[];
+interface RangeValue {
+  values: CellScalar[];
+  rows: number;
+  cols: number;
+}
+type EvalArg = CellScalar | CellScalar[] | RangeValue;
 
 function toNumber(val: CellScalar): number {
   if (val === null || val === '') return 0;
@@ -233,11 +238,20 @@ function flattenArgs(args: EvalArg[]): CellScalar[] {
   for (const arg of args) {
     if (Array.isArray(arg)) {
       result.push(...arg);
+    } else if (typeof arg === 'object' && arg !== null && 'values' in arg) {
+      result.push(...arg.values);
     } else {
       result.push(arg);
     }
   }
   return result;
+}
+
+function scalarArg(arg: EvalArg | undefined, fallback: CellScalar = null): CellScalar {
+  if (arg === undefined) return fallback;
+  if (Array.isArray(arg)) return arg[0] ?? fallback;
+  if (typeof arg === 'object' && arg !== null && 'values' in arg) return arg.values[0] ?? fallback;
+  return arg;
 }
 
 function extractNumbers(args: EvalArg[]): number[] {
@@ -258,6 +272,40 @@ function extractNumbers(args: EvalArg[]): number[] {
 
 function callFunction(name: string, args: EvalArg[]): CellScalar {
   switch (name) {
+    case 'VLOOKUP':
+    case 'HLOOKUP': {
+      if (args.length < 3 || typeof args[1] !== 'object' || args[1] === null || !('values' in args[1])) throw new FormulaError('#VALUE!');
+      const lookup = scalarArg(args[0]);
+      const table = args[1] as RangeValue;
+      const indexArg = args[2];
+      const index = Math.trunc(toNumber(scalarArg(indexArg, 0)));
+      const exactArg = args[3];
+      const exact = exactArg === undefined || toBoolean(scalarArg(exactArg));
+      if (index < 1 || index > (name === 'VLOOKUP' ? table.cols : table.rows)) throw new FormulaError('#REF!');
+      const outer = name === 'VLOOKUP' ? table.rows : table.cols;
+      let approximate: CellScalar = null;
+      let hasApproximate = false;
+      for (let i = 0; i < outer; i++) {
+        const probe = name === 'VLOOKUP' ? table.values[i * table.cols] : table.values[i];
+        if (probe === lookup || String(probe ?? '').toLowerCase() === String(lookup ?? '').toLowerCase()) {
+          const result = name === 'VLOOKUP' ? table.values[i * table.cols + index - 1] : table.values[(index - 1) * table.cols + i];
+          return result ?? null;
+        }
+        if (!exact && probe !== null && probe !== '') {
+          const probeNumber = Number(probe);
+          const lookupNumber = Number(lookup);
+          const eligible = Number.isFinite(probeNumber) && Number.isFinite(lookupNumber)
+            ? probeNumber <= lookupNumber
+            : String(probe).localeCompare(String(lookup), undefined, { sensitivity: 'base' }) <= 0;
+          if (eligible) {
+            approximate = name === 'VLOOKUP' ? table.values[i * table.cols + index - 1] : table.values[(index - 1) * table.cols + i];
+            hasApproximate = true;
+          }
+        }
+      }
+      if (!exact && hasApproximate) return approximate;
+      throw new FormulaError('#N/A');
+    }
     case 'SUM': {
       const nums = extractNumbers(args);
       return nums.reduce((acc, n) => acc + n, 0);
@@ -286,33 +334,33 @@ function callFunction(name: string, args: EvalArg[]): CellScalar {
     }
     case 'IF': {
       if (args.length < 2) throw new FormulaError('#VALUE!');
-      const condVal = Array.isArray(args[0]) ? args[0][0] ?? null : args[0];
+      const condVal = scalarArg(args[0]);
       const cond = toBoolean(condVal);
       if (cond) {
         const t = args[1];
-        return Array.isArray(t) ? t[0] ?? null : t;
+        return scalarArg(t);
       }
       if (args.length >= 3) {
         const f = args[2];
-        return Array.isArray(f) ? f[0] ?? null : f;
+        return scalarArg(f);
       }
       return false;
     }
     case 'ROUND': {
       if (args.length < 1) throw new FormulaError('#VALUE!');
-      const num = toNumber(Array.isArray(args[0]) ? args[0][0] ?? 0 : args[0]);
-      const digits = args.length >= 2 ? toNumber(Array.isArray(args[1]) ? args[1][0] ?? 0 : args[1]) : 0;
+      const num = toNumber(scalarArg(args[0], 0));
+      const digits = args.length >= 2 ? toNumber(scalarArg(args[1], 0)) : 0;
       const factor = Math.pow(10, Math.trunc(digits));
       return Math.round(num * factor) / factor;
     }
     case 'ABS': {
       if (args.length < 1) throw new FormulaError('#VALUE!');
-      const num = toNumber(Array.isArray(args[0]) ? args[0][0] ?? 0 : args[0]);
+      const num = toNumber(scalarArg(args[0], 0));
       return Math.abs(num);
     }
     case 'SQRT': {
       if (args.length < 1) throw new FormulaError('#VALUE!');
-      const num = toNumber(Array.isArray(args[0]) ? args[0][0] ?? 0 : args[0]);
+      const num = toNumber(scalarArg(args[0], 0));
       if (num < 0) throw new FormulaError('#NUM!');
       return Math.sqrt(num);
     }
@@ -324,17 +372,17 @@ function callFunction(name: string, args: EvalArg[]): CellScalar {
     }
     case 'LEN': {
       if (args.length < 1) throw new FormulaError('#VALUE!');
-      const val = Array.isArray(args[0]) ? args[0][0] ?? '' : args[0];
+      const val = scalarArg(args[0], '');
       return String(val ?? '').length;
     }
     case 'UPPER': {
       if (args.length < 1) throw new FormulaError('#VALUE!');
-      const val = Array.isArray(args[0]) ? args[0][0] ?? '' : args[0];
+      const val = scalarArg(args[0], '');
       return String(val ?? '').toUpperCase();
     }
     case 'LOWER': {
       if (args.length < 1) throw new FormulaError('#VALUE!');
-      const val = Array.isArray(args[0]) ? args[0][0] ?? '' : args[0];
+      const val = scalarArg(args[0], '');
       return String(val ?? '').toLowerCase();
     }
     case 'TODAY': {
@@ -542,7 +590,8 @@ export function evaluateSheet(sheet: SheetData): Record<string, EvaluatedCell> {
           const endAddr = consume().value;
           const coords = parseRangeString(`${startAddr}:${endAddr}`);
           if (coords.length === 0) throw new FormulaError('#REF!');
-          return coords.map((c) => evalCellScalar(coordToAddress(c)));
+          const { minRow, maxRow, minCol, maxCol } = normalizeRange({ start: addressToCoord(startAddr)!, end: addressToCoord(endAddr)! });
+          return { values: coords.map((c) => evalCellScalar(coordToAddress(c))), rows: maxRow - minRow + 1, cols: maxCol - minCol + 1 };
         }
         return parseComparison();
       };

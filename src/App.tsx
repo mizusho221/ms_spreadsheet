@@ -28,6 +28,7 @@ import type {
 } from "./types/spreadsheet";
 import { exportSheetToCsv, parseCsvToSheet } from "./utils/csv";
 import { createSampleSalesSheet } from "./utils/sampleData";
+import { createSharedSheet, loadSharedSheet, saveSharedSheet, subscribeSharedSheet } from "./services/sharedSheets";
 
 const STORAGE_KEY_SHEET = "ms_spreadsheet_sheet_v1";
 const STORAGE_KEY_WIDTHS = "ms_spreadsheet_col_widths_v1";
@@ -91,16 +92,71 @@ export const App: React.FC = () => {
   const [model, setModel] = useState(() => getStoredGeminiModel());
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
+  const [shareId, setShareId] = useState<string | null>(null);
+  const [shareError, setShareError] = useState("");
+  const sheetRef = React.useRef(sheet);
+  sheetRef.current = sheet;
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("share");
+    if (!id) return;
+    let mounted = true;
+    void loadSharedSheet(id).then((shared) => {
+      if (!mounted) return;
+      setSheet(shared);
+      setShareId(id);
+    }).catch((error) => {
+      setShareError(error instanceof Error ? error.message : "共有シートを読み込めませんでした。");
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!shareId) return;
+    const socket = subscribeSharedSheet(shareId, (remote) => {
+      if (JSON.stringify(sheetRef.current) !== JSON.stringify(remote)) setSheet(remote);
+    });
+    return () => socket.close();
+  }, [shareId]);
+
+  useEffect(() => {
+    if (!shareId) return;
+    const timer = window.setTimeout(() => {
+      void saveSharedSheet(shareId, sheet).catch((error) => {
+        setShareError(error instanceof Error ? error.message : "共有シートを保存できませんでした。");
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [sheet, shareId]);
+
+  const handleShare = useCallback(async () => {
+    try {
+      setShareError("");
+      const id = shareId ?? await createSharedSheet(sheet);
+      setShareId(id);
+      const url = new URL(window.location.href);
+      url.searchParams.set("share", id);
+      window.history.replaceState(null, "", url.toString());
+      try {
+        await navigator.clipboard.writeText(url.toString());
+      } catch {
+        window.prompt("この共有URLをコピーしてください", url.toString());
+      }
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : "共有URLを作成できませんでした。");
+    }
+  }, [shareId, sheet]);
 
   const evaluated = useMemo(() => evaluateSheet(sheet), [sheet]);
 
   useEffect(() => {
+    if (shareId || new URLSearchParams(window.location.search).has("share")) return;
     try {
       localStorage.setItem(STORAGE_KEY_SHEET, JSON.stringify(sheet));
     } catch {
       // ignore quota errors
     }
-  }, [sheet]);
+  }, [sheet, shareId]);
 
   useEffect(() => {
     try {
@@ -195,6 +251,55 @@ export const App: React.FC = () => {
         }
       }
       return changed ? next : prev;
+    });
+  }, [selection, applySheetChange]);
+
+  const handleMergeCells = useCallback(() => {
+    const { minRow, maxRow, minCol, maxCol } = normalizeRange(selection);
+    const anchor = coordToAddress({ row: minRow, col: minCol });
+    if (minRow === maxRow && minCol === maxCol) {
+      if (!sheet[anchor]?.style?.colSpan && !sheet[anchor]?.style?.rowSpan) return;
+      applySheetChange((prev) => {
+        const next = { ...prev };
+        const cell = next[anchor];
+        if (cell) {
+          const style = { ...cell.style };
+          delete style.colSpan;
+          delete style.rowSpan;
+          next[anchor] = { ...cell, style };
+        }
+        return next;
+      });
+      return;
+    }
+    applySheetChange((prev) => {
+      const next = { ...prev };
+      for (let r = minRow; r <= maxRow; r++) for (let c = minCol; c <= maxCol; c++) {
+        const addr = coordToAddress({ row: r, col: c });
+        if (addr !== anchor) delete next[addr];
+      }
+      const current = next[anchor] ?? { raw: "" };
+      next[anchor] = { ...current, style: { ...current.style, rowSpan: maxRow - minRow + 1, colSpan: maxCol - minCol + 1 } };
+      return next;
+    });
+  }, [selection, sheet, applySheetChange]);
+
+  const handleFillSelection = useCallback(() => {
+    const { minRow, maxRow, minCol, maxCol } = normalizeRange(selection);
+    applySheetChange((prev) => {
+      const next = { ...prev };
+      const height = maxRow - minRow + 1;
+      const width = maxCol - minCol + 1;
+      for (let r = minRow; r <= maxRow; r++) for (let c = minCol; c <= maxCol; c++) {
+        if (r === minRow && c === minCol) continue;
+        const source = height > 1 && width === 1
+          ? prev[coordToAddress({ row: minRow + ((r - minRow) % Math.min(2, height)), col: c })]
+          : prev[coordToAddress({ row: r, col: minCol + ((c - minCol) % Math.min(2, width)) })];
+        const addr = coordToAddress({ row: r, col: c });
+        if (source) next[addr] = { ...source };
+        else delete next[addr];
+      }
+      return next;
     });
   }, [selection, applySheetChange]);
 
@@ -493,6 +598,11 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
+      {shareError && (
+        <div role="alert" style={{ padding: "8px 14px", background: "#fef2f2", color: "#991b1b" }}>
+          {shareError}
+        </div>
+      )}
       <Toolbar
         canUndo={history.length > 0}
         canRedo={redoStack.length > 0}
@@ -501,6 +611,10 @@ export const App: React.FC = () => {
         activeStyle={activeStyle}
         onToggleStyle={handleToggleStyle}
         onClearSelection={handleClearSelection}
+        onMergeCells={handleMergeCells}
+        onFillSelection={handleFillSelection}
+        onShare={handleShare}
+        shareActive={Boolean(shareId)}
         onNewSheet={handleNewSheet}
         onLoadSample={handleLoadSample}
         onImportCsv={handleImportCsv}

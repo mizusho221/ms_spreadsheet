@@ -8,6 +8,9 @@ export interface CellStyle {
   bgColor?: string;
   textColor?: string;
   numberFormat?: NumberFormat;
+  /** Span metadata used by merged cells; stored on the top-left cell. */
+  rowSpan?: number;
+  colSpan?: number;
 }
 
 export interface CellData {
